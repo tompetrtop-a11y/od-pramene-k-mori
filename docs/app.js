@@ -64,7 +64,8 @@ async function load() {
     l.fo = l.f; l.lake = true; l.i0 = i; l.alt ??= []; l.cc = l.cc ? [l.cc] : []; l.unnamed = !l.n; l.f = l.n ? [...new Set([l.n, ...l.alt].map(fold).flatMap((x) => [x, bare(x)]))].filter(Boolean) : []; l.n ??= 'Bezejmenná vodní plocha';
     l.id = l.w ?? 'h' + l.h; if (!byId.has(l.id)) byId.set(l.id, l);
     // Slepá ramena a tůně u velkých řek mají v HydroLAKES přiřazený celý tok řeky; ve skutečnosti jen leží vedle ní.
-    if (l.o !== undefined && l.A < q[l.o] / (l.k || l.A >= 0.7 || /nádrž|přehrad|reservoir|dämn|embalse|barrage|stausee/i.test(l.n) ? 200 : 50)) { l.side = l.o; l.o = l.fo = l.i = undefined; l.W = l.q = 0; }
+    // Hlučínské jezero je zatopená štěrkovna vedle Opavy, podle velikosti se to nepozná.
+    if (l.o !== undefined && (l.n === 'Hlučínské jezero' || l.A < q[l.o] / (l.k || l.A >= 0.7 || /nádrž|přehrad|reservoir|dämn|embalse|barrage|stausee/i.test(l.n) ? 200 : 50))) { l.side = l.o; l.o = l.fo = l.i = undefined; l.W = l.q = 0; }
     if (l.o !== undefined) { l.W = area[l.o]; l.q = q[l.o]; if (!lakesOn.has(rs[l.o])) lakesOn.set(rs[l.o], []); lakesOn.get(rs[l.o]).push(l); }
     if (l.a !== undefined) { l.W = 0; l.q = 0; l.i = []; for (let k = l.a; k < l.c; k += size[k]) { l.W += area[k]; l.q += q[k]; l.i.push(k); sinkLake.set(k, l); } }
     l.i ??= [];
@@ -166,11 +167,11 @@ const calm = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 :
 function zoomLake(l) { map.fitBounds([[l.b[0], l.b[1]], [l.b[2], l.b[3]]], { padding: Math.min(90, innerWidth / 9), maxZoom: 14, duration: calm() }); }
 
 function show(r, fly) {
-  // [s, e) = vše, odkud sem teče voda; next = úsek, kterým cesta pokračuje dál
-  const [s, e] = !r.lake ? [r.s, r.s + size[r.s]] : r.o !== undefined ? [r.o, r.o + size[r.o]] : r.a !== undefined ? [r.a, r.c] : [0, 0];
-  const next = !r.lake ? nx[r.s] : r.o ?? -1;
+  // [s, e) = vše, odkud sem teče voda; next = úsek, kterým cesta pokračuje dál. U vodní plochy se ukazuje jen ona sama.
+  const [s, e] = r.lake ? [0, 0] : [r.s, r.s + size[r.s]];
+  const next = r.lake ? -1 : nx[r.s];
   let cov = 0; for (let k = 0; k < basinIdx.length; k++) if (basinIdx[k] >= s && basinIdx[k] < e) cov += basinArea[k];
-  r.cov = e > s ? cov / (r.lake ? r.W : r.area) : 1;
+  r.cov = r.lake ? 1 : cov / r.area;
   const down = [];
   for (let i = next; i >= 0; i = nx[rs[i]]) down.push(range(rs[i], i + 1));
   map.setFilter('basin', range(s, e));
@@ -182,9 +183,10 @@ function show(r, fly) {
   map.setFilter('lake-self', r.lake ? ['==', ['get', 'i'], r.i0] : none);
   map.setFilter('down', down.length ? ['any', ...down] : none);
   pin(r.lake ? r : null);
-  $('#legend').hidden = false;
-  if (fly) {
-    let [a, b, c, d] = r.lake ? r.b : [999, 999, -999, -999];
+  $('#legend').hidden = !!r.lake;
+  if (fly && r.lake) zoomLake(r);
+  else if (fly) {
+    let [a, b, c, d] = [999, 999, -999, -999];
     for (let i = s; i < e; i++) { a = Math.min(a, X[i]); c = Math.max(c, X[i]); b = Math.min(b, Y[i]); d = Math.max(d, Y[i]); }
     map.fitBounds([[a, b], [c, d]], { padding: Math.min(90, innerWidth / 9), maxZoom: 11, duration: calm() });
   }
@@ -231,7 +233,7 @@ function renderLake() {
   const away = l.o === undefined ? null : byStart.get(rs[l.fo ?? l.o]);
   const c = l.o === undefined ? null : course(l.o, l.o);
   $('#river').innerHTML = `${head(l)}
-    <p class="views"><button class="link" data-v="lake">Přiblížit na plochu</button>${none ? '' : '<button class="link" data-v="all">Ukázat celé povodí</button>'}</p>
+    <p class="views"><button class="link" data-v="lake">Přiblížit na plochu</button></p>
     <dl class="stats">${stat('Rozloha', smart(l.A), 'km²', 'A')}${l.V > 0 ? stat('Objem', ...vol, 'V', l.e) + stat('Průměrná hloubka', num(l.D, 1), 'm', 'D', l.e || l.k) : ''}${l.side !== undefined ? '' : stat('Povodí', smart(l.W), 'km²', 'W') + stat(l.a !== undefined ? 'Přitéká' : 'Odtéká', smart(l.q), 'm³/s')}${stat('Hladina', num(l.z), 'm n. m.')}</dl>
     ${l.e ? '<p class="note">Objem a hloubka jsou odhad z tvaru okolního terénu.</p>' : l.k && l.V > 0 ? '<p class="note">Objem platí pro plnou nádrž, rozloha může být z doby s nižší hladinou. Hloubka je proto spíš horní odhad.</p>' : ''}
     <h3>Odtok a cesta k moři</h3>
@@ -279,7 +281,7 @@ $('#river').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.s) select(byStart.get(+b.dataset.s));
   if (b.dataset.l) select(lakes[+b.dataset.l]);
-  if (b.dataset.v) { if (b.dataset.v === 'lake') zoomLake(cur); else show(cur, true); }
+  if (b.dataset.v) zoomLake(cur);
   if (b.dataset.x) {
     const li = b.closest('li'), open = li.querySelector(':scope > ul');
     if (open) open.remove(); else li.insertAdjacentHTML('beforeend', `<ul>${kidsHtml(byStart.get(+b.dataset.x))}</ul>`);

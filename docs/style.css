@@ -69,6 +69,11 @@ main { position: relative; min-width: 0; }
 #legend .self { background: var(--self); } #legend .up { background: var(--up); } #legend .down { background: var(--down); }
 #legend .lake { height: 12px; background: #9fcbe2; }
 #legend .basin { height: 12px; background: #3aa6a059; }
+.pin { display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.pin b { padding: 3px 8px; border-radius: 4px; background: var(--self); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 4px #14303b55; }
+.pin i { border: 7px solid transparent; border-top-color: var(--self); border-bottom: 0; }
+.views { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 10px 0 0; }
+.views .link { color: var(--self); padding: 4px 0; }
 .maplibregl-popup-content { padding: 6px 10px; font: inherit; font-size: 13px; color: var(--ink); }
 @media (max-width: 760px) {
   body { grid-template: 45dvh 1fr / 1fr; }

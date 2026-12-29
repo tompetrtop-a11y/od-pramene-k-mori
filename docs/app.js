@@ -64,7 +64,7 @@ async function load() {
     l.fo = l.f; l.lake = true; l.i0 = i; l.alt ??= []; l.cc = l.cc ? [l.cc] : []; l.unnamed = !l.n; l.f = l.n ? [...new Set([l.n, ...l.alt].map(fold).flatMap((x) => [x, bare(x)]))].filter(Boolean) : []; l.n ??= 'Bezejmenná vodní plocha';
     l.id = l.w ?? 'h' + l.h; if (!byId.has(l.id)) byId.set(l.id, l);
     // Slepá ramena a tůně u velkých řek mají v HydroLAKES přiřazený celý tok řeky; ve skutečnosti jen leží vedle ní.
-    if (l.o !== undefined && l.A < q[l.o] / 200) { l.side = l.o; l.o = l.fo = l.i = undefined; l.W = l.q = 0; }
+    if (l.o !== undefined && l.A < q[l.o] / (l.k || l.A >= 0.7 || /nádrž|přehrad|reservoir|dämn|embalse|barrage|stausee/i.test(l.n) ? 200 : 50)) { l.side = l.o; l.o = l.fo = l.i = undefined; l.W = l.q = 0; }
     if (l.o !== undefined) { l.W = area[l.o]; l.q = q[l.o]; if (!lakesOn.has(rs[l.o])) lakesOn.set(rs[l.o], []); lakesOn.get(rs[l.o]).push(l); }
     if (l.a !== undefined) { l.W = 0; l.q = 0; l.i = []; for (let k = l.a; k < l.c; k += size[k]) { l.W += area[k]; l.q += q[k]; l.i.push(k); sinkLake.set(k, l); } }
     l.i ??= [];
@@ -135,6 +135,7 @@ async function initMap() {
     if (l && (i < 0 || Math.sqrt(l.A) / px > 9)) return { lake: l };
     return i >= 0 ? { i } : null;
   };
+  map.on('zoom', pinSize);
   map.on('click', (e) => { const h = pick(e.point); if (h && lakes) select(h.lake ?? riverAt(rs[h.i]), { fly: false }); });
   const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
   map.on('mousemove', (e) => {
@@ -146,6 +147,23 @@ async function initMap() {
   });
   map.on('mouseout', () => tip.remove());
 }
+
+// Malá plocha je při pohledu na celé povodí menší než bod, proto má vybraná plocha značku stálé velikosti.
+let mark = null;
+function pin(l) {
+  mark?.remove(); mark = null;
+  if (!l) return;
+  const el = document.createElement('div'); el.className = 'pin'; el.innerHTML = `<b>${esc(l.n)}</b><i></i>`;
+  mark = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([(l.b[0] + l.b[2]) / 2, (l.b[1] + l.b[3]) / 2]).addTo(map);
+  pinSize();
+}
+function pinSize() { // značka zmizí, jakmile je plocha na mapě sama dost velká
+  if (!mark || !cur?.lake) return;
+  const a = map.project([cur.b[0], cur.b[1]]), c = map.project([cur.b[2], cur.b[3]]);
+  mark.getElement().style.display = Math.max(Math.abs(c.x - a.x), Math.abs(c.y - a.y)) > 70 ? 'none' : '';
+}
+const calm = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900);
+function zoomLake(l) { map.fitBounds([[l.b[0], l.b[1]], [l.b[2], l.b[3]]], { padding: Math.min(90, innerWidth / 9), maxZoom: 14, duration: calm() }); }
 
 function show(r, fly) {
   // [s, e) = vše, odkud sem teče voda; next = úsek, kterým cesta pokračuje dál
@@ -163,11 +181,12 @@ function show(r, fly) {
   map.setFilter('self', r.lake ? none : range(s, r.e));
   map.setFilter('lake-self', r.lake ? ['==', ['get', 'i'], r.i0] : none);
   map.setFilter('down', down.length ? ['any', ...down] : none);
+  pin(r.lake ? r : null);
   $('#legend').hidden = false;
   if (fly) {
     let [a, b, c, d] = r.lake ? r.b : [999, 999, -999, -999];
     for (let i = s; i < e; i++) { a = Math.min(a, X[i]); c = Math.max(c, X[i]); b = Math.min(b, Y[i]); d = Math.max(d, Y[i]); }
-    map.fitBounds([[a, b], [c, d]], { padding: Math.min(90, innerWidth / 9), maxZoom: 11, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900 });
+    map.fitBounds([[a, b], [c, d]], { padding: Math.min(90, innerWidth / 9), maxZoom: 11, duration: calm() });
   }
 }
 
@@ -212,6 +231,7 @@ function renderLake() {
   const away = l.o === undefined ? null : byStart.get(rs[l.fo ?? l.o]);
   const c = l.o === undefined ? null : course(l.o, l.o);
   $('#river').innerHTML = `${head(l)}
+    <p class="views"><button class="link" data-v="lake">Přiblížit na plochu</button>${none ? '' : '<button class="link" data-v="all">Ukázat celé povodí</button>'}</p>
     <dl class="stats">${stat('Rozloha', smart(l.A), 'km²', 'A')}${l.V > 0 ? stat('Objem', ...vol, 'V', l.e) + stat('Průměrná hloubka', num(l.D, 1), 'm', 'D', l.e || l.k) : ''}${l.side !== undefined ? '' : stat('Povodí', smart(l.W), 'km²', 'W') + stat(l.a !== undefined ? 'Přitéká' : 'Odtéká', smart(l.q), 'm³/s')}${stat('Hladina', num(l.z), 'm n. m.')}</dl>
     ${l.e ? '<p class="note">Objem a hloubka jsou odhad z tvaru okolního terénu.</p>' : l.k && l.V > 0 ? '<p class="note">Objem platí pro plnou nádrž, rozloha může být z doby s nižší hladinou. Hloubka je proto spíš horní odhad.</p>' : ''}
     <h3>Odtok a cesta k moři</h3>
@@ -259,6 +279,7 @@ $('#river').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.s) select(byStart.get(+b.dataset.s));
   if (b.dataset.l) select(lakes[+b.dataset.l]);
+  if (b.dataset.v) { if (b.dataset.v === 'lake') zoomLake(cur); else show(cur, true); }
   if (b.dataset.x) {
     const li = b.closest('li'), open = li.querySelector(':scope > ul');
     if (open) open.remove(); else li.insertAdjacentHTML('beforeend', `<ul>${kidsHtml(byStart.get(+b.dataset.x))}</ul>`);

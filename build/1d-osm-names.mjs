@@ -1,30 +1,57 @@
-// Názvy vodních toků z OpenStreetMap (© přispěvatelé OSM, licence ODbL) po státech přes QLever.
-// Výstup raw/osm/<stát>.tsv: název, druh toku, občasný, délka v m, střed úseku. Hotové státy se přeskočí,
-// takže jde skript kdykoli přerušit a spustit znovu. Server dovolí 600 s výpočtu za hodinu.
+// Názvy vodních toků z OpenStreetMap (© přispěvatelé OSM, licence ODbL) po čtvercích 2° přes Overpass API.
+// Výstup raw/osm/<šířka>_<délka>.tsv: název, druh, občasný, délka v m, body toku, český a anglický název, číslo Wikidat. Hotové čtverce se přeskočí,
+// takže jde skript kdykoli přerušit a spustit znovu. Dotazy jdou po jednom a s přestávkou, server je dobrovolnický.
 import fs from 'node:fs';
 import path from 'node:path';
 
-const out = path.resolve(import.meta.dirname, '../raw/osm');
+const root = path.resolve(import.meta.dirname, '..'), out = path.join(root, 'raw/osm');
 fs.mkdirSync(out, { recursive: true });
-const list = (process.argv[2] ?? 'ES,CZ,SK,PT,IT,AT,HU,SI,HR,BA,RS,ME,AL,MK,XK,GR,BG,RO,MD,CH,LI,LU,BE,NL,DK,EE,LV,LT,BY,PL,IE,IS,GB,DE,FR,SE,NO,FI,UA,TR,CY,GE,AM,AZ,SY,LB,IL,JO,IQ,IR,RU').split(',');
-const P = `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:> PREFIX geo: <http://www.opengis.net/ont/geosparql#> PREFIX geof: <http://www.opengis.net/def/function/geosparql/> PREFIX o2: <https://osm2rdf.cs.uni-freiburg.de/rdf#> PREFIX osm: <https://www.openstreetmap.org/> PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> PREFIX ogc: <http://www.opengis.net/rdf#> `;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const S = 2;
 
-for (const cc of list) {
-  const f = path.join(out, cc + '.tsv');
-  if (fs.existsSync(f)) continue;
-  const q = `SELECT ?m ?w ?i ?l (geof:centroid(?g) AS ?c) WHERE { ?s osmkey:ISO3166-1 "${cc}" . ?s osmkey:boundary "administrative" . ?s ogc:sfContains ?r . ?r osmkey:waterway ?w . VALUES ?w { "river" "stream" "canal" } ?r rdf:type osm:way . ?r osmkey:name ?m . ?r geo:hasGeometry/geo:asWKT ?g . OPTIONAL { ?r osmkey:intermittent ?i } OPTIONAL { ?r o2:length ?l } }`;
-  for (let a = 0, bad = 0; bad < 2; a++) {
-    const t = Date.now();
-    try {
-      const r = await fetch('https://qlever.dev/api/osm-planet', { method: 'POST', headers: { Accept: 'text/tab-separated-values', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'river-explorer/0.1' }, body: 'query=' + encodeURIComponent(P + q), signal: AbortSignal.timeout(180000) });
-      if (r.status === 429) { const w = +(r.headers.get('retry-after') || 60); console.log(cc, 'čekám', w, 's'); await sleep(w * 1000 + 2000); continue; }
-      const x = await r.text();
-      if (r.status !== 200 || !x.startsWith('?m')) { bad++; console.log(cc, r.status, x.slice(0, 300)); await sleep(5000); continue; }
-      fs.writeFileSync(f, x);
-      console.log(cc, x.split('\n').length - 2, 'úseků', ((Date.now() - t) / 1000).toFixed(0) + ' s');
-      break;
-    } catch (e) { bad++; console.log(cc, String(e)); await sleep(5000); }
-  }
+// jen čtverce, kde jsou toky; Evropa první
+const { n } = JSON.parse(fs.readFileSync(path.join(root, 'raw/rivers.json')));
+const buf = fs.readFileSync(path.join(root, 'raw/reaches.bin'));
+const cells = new Map();
+for (let i = 0; i < n; i++) {
+  const x = Math.floor(buf.readFloatLE((6 * n + i) * 4) / S) * S, y = Math.floor(buf.readFloatLE((7 * n + i) * 4) / S) * S;
+  cells.set(y + '_' + x, (cells.get(y + '_' + x) ?? 0) + 1);
 }
-console.log('konec');
+const eu = ([k]) => { const [y, x] = k.split('_').map(Number); return x >= -12 && x < 30 && y >= 34 ? 0 : x < 46 && y >= 34 ? 1 : 2; };
+const todo = [...cells].filter(([k, c]) => c > 3 && !fs.existsSync(path.join(out, k + '.tsv'))).sort((a, b) => eu(a) - eu(b));
+console.log('čtverců celkem', cells.size, 'zbývá', todo.length);
+
+let k0 = '';
+async function ask(q) {
+  for (let a = 0; a < 6; a++) {
+    try {
+      const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'river-explorer/0.1' }, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(150000) });
+      if (r.ok) { const j = await r.json(); if (!j.remark) return j.elements; } else { await r.text(); console.log(k0, r.status); }
+    } catch { /* přetížený server, zkusí se později */ }
+    await sleep(15000 * (a + 1));
+  }
+  return null;
+}
+
+let done = 0, failed = 0, km = 0;
+for (const [k] of todo) {
+  const [y, x] = k.split('_').map(Number); k0 = k;
+  const el = await ask(`[out:json][timeout:120][bbox:${y},${x},${y + S},${x + S}];(way[waterway~"^(river|canal)$"][name];way[waterway=stream][name](if:length()>500););out tags geom;`);
+  if (!el) { failed++; console.log('nejde', k); if (failed > 8) break; continue; }
+  const rows = el.filter((e) => e.geometry).map((e) => {
+    // body po ~400 m; úsek přesahující čtverec přijde celý, duplicity řeší další krok
+    const p = []; let L = 0, last = 1e9, prev = null;
+    for (const g of e.geometry) {
+      if (!g) continue;
+      if (prev) { const d = Math.hypot((g.lon - prev.lon) * Math.cos((g.lat * Math.PI) / 180), g.lat - prev.lat) * 111200; L += d; last += d; }
+      if (last > 400) { p.push(g.lon.toFixed(4) + ',' + g.lat.toFixed(4)); last = 0; }
+      prev = g;
+    }
+    km += L / 1000;
+    return [e.id, e.tags.name.replace(/\s+/g, ' '), e.tags.waterway, e.tags.intermittent ?? '', Math.round(L), p.join(' '), ...['name:cs', 'name:en', 'wikidata'].map((t) => (e.tags[t] ?? '').replace(/\s+/g, ' '))].join('\t');
+  });
+  fs.writeFileSync(path.join(out, k + '.tsv'), rows.join('\n'));
+  if (++done % 25 === 0) console.log(new Date().toLocaleTimeString('cs'), done + '/' + todo.length, Math.round(km) + ' km', k);
+  await sleep(700);
+}
+console.log('konec, hotovo', done, 'nešlo', failed);

@@ -22,7 +22,7 @@ Z [hydrosheds.org](https://www.hydrosheds.org) stáhněte `HydroRIVERS_v10_eu_sh
 node build/1-wikidata.mjs   # názvy, prameny a ústí z Wikidat
 node build/1b-lake-names.mjs # názvy vodních ploch z Wikidat
 node build/1c-lakes.mjs     # napojení vodních ploch na říční síť
-node build/1d-osm-names.mjs # názvy toků z OpenStreetMap, po státech, trvá hodiny
+node build/1d-osm-names.mjs # názvy toků z OpenStreetMap po čtvercích, trvá hodiny
 node build/2-network.mjs    # strom toků a přiřazení názvů
 node build/2b-osm-names.mjs # doplnění chybějících názvů a občasných toků
 node build/3-tiles.mjs      # mapové dlaždice

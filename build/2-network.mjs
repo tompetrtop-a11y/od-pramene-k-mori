@@ -61,7 +61,7 @@ function near(x, y, r) { // úseky do r km, se vzdáleností
 // ---------- Wikidata ----------
 const R = new Map();
 for (const f of fs.readdirSync(wd)) {
-  const m = f.match(/^([A-Z]{2})-(coords|names|facts)\.json$/);
+  const m = f.match(/^([A-Z]{2})-(coords|names|facts)(?:-sub)?\.json$/);
   if (!m) continue;
   for (const o of JSON.parse(fs.readFileSync(path.join(wd, f)))) {
     let r = R.get(o.r);

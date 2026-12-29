@@ -60,13 +60,17 @@ async function ask(query) {
 }
 
 // Jeden společný dotaz pro všechny chybějící země; služba účtuje výpočetní čas, ne počet řádků.
-const missing = (t) => Object.keys(C).filter((k) => !fs.existsSync(path.join(out, `${k}-${t}.json`)));
-const from = (ks) => `VALUES ?t { wd:Q4022 wd:Q47521 wd:Q55659167 wd:Q573344 } VALUES ?k { ${ks.map((k) => 'wd:' + C[k][0]).join(' ')} } ?r wdt:P31 ?t . ?r wdt:P17 ?k .`;
+// Dva průchody: běžné druhy a pak všechny poddruhy toku (pobřežní řeka, malá řeka…), pod kterými je třeba většina dánských řek.
+let sub = false;
+const file = (k, t) => path.join(out, `${k}-${t}${sub ? '-sub' : ''}.json`);
+const missing = (t) => Object.keys(C).filter((k) => !fs.existsSync(file(k, t)));
+const main = 'wd:Q4022 wd:Q47521 wd:Q55659167 wd:Q573344';
+const from = (ks) => `${sub ? `?t wdt:P279* wd:Q47521 . FILTER(?t NOT IN (${main.replaceAll(' ', ', ')}))` : `VALUES ?t { ${main} }`} VALUES ?k { ${ks.map((k) => 'wd:' + C[k][0]).join(' ')} } ?r wdt:P31 ?t . ?r wdt:P17 ?k .`;
 const code = Object.fromEntries(Object.entries(C).map(([k, v]) => [v[0], k]));
 function save(type, ks, rows) {
   const by = Object.fromEntries(ks.map((k) => [k, []]));
   for (const { k, ...o } of rows) by[code[k]].push(o);
-  for (const k of ks) fs.writeFileSync(path.join(out, `${k}-${type}.json`), JSON.stringify(by[k]));
+  for (const k of ks) fs.writeFileSync(file(k, type), JSON.stringify(by[k]));
   console.log(type, rows.length);
 }
 const get = async (sel, ks, body) => {
@@ -75,21 +79,23 @@ const get = async (sel, ks, body) => {
   return rows;
 };
 
-let ks = missing('coords');
-if (ks.length) save('coords', ks, await get('?c ?part', ks, '?r p:P625 ?s . ?s ps:P625 ?c . OPTIONAL { ?s pq:P518 ?part }'));
-ks = missing('facts');
-if (ks.length) {
-  const rows = await get('?m', ks, '?r wdt:P403 ?m .');
-  for (const [v, p] of [['len', 'P2043'], ['dis', 'P2225'], ['area', 'P2053']]) rows.push(...await get('?' + v, ks, `?r p:${p}/psn:${p}/wikibase:quantityAmount ?${v} .`));
-  save('facts', ks, rows);
-}
-ks = missing('names');
-if (ks.length) {
-  const rows = [];
-  rows.push(...await get('?cs', ks, '?r rdfs:label ?cs . FILTER(LANG(?cs) = "cs")'));
-  rows.push(...await get('?en', ks, '?r rdfs:label ?en . FILTER(LANG(?en) = "en")'));
-  const langs = [...new Set(ks.map((k) => C[k][1]))].filter((l) => l !== 'cs' && l !== 'en');
-  const loc = await get('?loc ?l', ks, `?r rdfs:label ?loc . BIND(LANG(?loc) AS ?l) FILTER(?l IN (${langs.map((l) => `"${l}"`).join(', ')}))`);
-  for (const { l, ...o } of loc) if (l === C[code[o.k]][1]) rows.push(o);
-  save('names', ks, rows);
+for (sub of [false, true]) {
+  let ks = missing('coords');
+  if (ks.length) save('coords', ks, await get('?c ?part', ks, '?r p:P625 ?s . ?s ps:P625 ?c . OPTIONAL { ?s pq:P518 ?part }'));
+  ks = missing('facts');
+  if (ks.length) {
+    const rows = await get('?m', ks, '?r wdt:P403 ?m .');
+    for (const [v, p] of [['len', 'P2043'], ['dis', 'P2225'], ['area', 'P2053']]) rows.push(...await get('?' + v, ks, `?r p:${p}/psn:${p}/wikibase:quantityAmount ?${v} .`));
+    save('facts', ks, rows);
+  }
+  ks = missing('names');
+  if (ks.length) {
+    const rows = [];
+    rows.push(...await get('?cs', ks, '?r rdfs:label ?cs . FILTER(LANG(?cs) = "cs")'));
+    rows.push(...await get('?en', ks, '?r rdfs:label ?en . FILTER(LANG(?en) = "en")'));
+    const langs = [...new Set(ks.map((k) => C[k][1]))].filter((l) => l !== 'cs' && l !== 'en');
+    const loc = await get('?loc ?l', ks, `?r rdfs:label ?loc . BIND(LANG(?loc) AS ?l) FILTER(?l IN (${langs.map((l) => `"${l}"`).join(', ')}))`);
+    for (const { l, ...o } of loc) if (l === C[code[o.k]][1]) rows.push(o);
+    save('names', ks, rows);
+  }
 }

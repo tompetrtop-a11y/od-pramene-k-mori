@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const D = path.join(import.meta.dirname, '../raw');
-const { n, rivers } = JSON.parse(fs.readFileSync(path.join(D, 'rivers.json')));
+const { n, rivers } = JSON.parse(fs.readFileSync(path.join(D, fs.existsSync(path.join(D, 'rivers-final.json')) ? 'rivers-final.json' : 'rivers.json')));
 const raw = fs.readFileSync(path.join(D, 'reaches.bin'));
 const b = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length);
 const [nx, size, rs] = [0, 1, 2].map((k) => new Int32Array(b, k * n * 4, n));

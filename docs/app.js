@@ -42,6 +42,9 @@ async function load() {
   basinIdx = new Int32Array(h, 0, nb); basinArea = new Float32Array(h, nb * 4, nb);
   basinAt = new Set(basinIdx);
   // názvy z OpenStreetMap jsou v samostatném souboru (licence ODbL): [úsek u ústí, název, země, místní název]
+  // moves: řeky, které podle skutečné trasy patří na jiný tok, [číslo Wikidat, odkud, kam]
+  const to = new Map((extra.moves ?? []).map(([id, , s]) => [id, s]));
+  for (const r of j.rivers) if (to.has(r.id)) r.s = to.get(r.id);
   rivers = j.rivers.concat(extra.names.map(([s, n, cc, loc]) => ({ s, id: 'o' + s, osm: true, n, alt: loc ? [loc] : [], cc: cc ? [cc] : [], L: 0 })));
   byStart = new Map(); byId = new Map();
   for (const r of rivers) {

@@ -21,11 +21,16 @@
   <li>Plocha povodí je spočtená z výškového modelu. Severně od 60. rovnoběžky je méně přesná.</li>
   <li>Délka je z Wikidat. Kde chybí nebo neodpovídá, počítá se ze sítě toků a vychází kratší.</li>
   <li>Potoky s povodím do 10 km² v datech většinou nejsou. Názvy jsou přiřazené automaticky a u menších toků mohou být chybné.</li>
+  <li>Občasné toky označuje OpenStreetMap a značka v něm nemusí být všude. Bez ní může i vyschlé koryto působit jako stálá řeka.</li>
+  <li>Vodní plochy jsou od 0,1 km². Rozloha je z databáze HydroLAKES a u nádrží závisí na výšce hladiny, takže může být menší než úřední údaj. Objem a hloubka označené „≈“ jsou odhad z tvaru okolního terénu.</li>
+  <li>Každá vodní plocha má v datech nejvýše jeden odtok, i když jich ve skutečnosti může mít víc. Rozdělování řek na ramena síť také nezná.</li>
 </ul>
 <h2>Zdroje</h2>
 <ul>
   <li>Říční síť a povodí: HydroRIVERS a HydroBASINS, <a href="https://www.hydrosheds.org">hydrosheds.org</a>. Lehner, B., Grill, G. (2013): Global river hydrography and network routing: baseline data and new approaches to study the world’s large river systems. Hydrological Processes, 27(15): 2171–2186. Lehner, B., Verdin, K., Jarvis, A. (2008): New global hydrography derived from spaceborne elevation data. Eos, Transactions, AGU, 89(10): 93–94.</li>
   <li>Názvy, délky a ústí: <a href="https://www.wikidata.org">Wikidata</a> (CC0), dotazováno přes QLever.</li>
+  <li>Vodní plochy: HydroLAKES (<a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>), <a href="https://www.hydrosheds.org">hydrosheds.org</a>, upraveno: výběr ploch, zjednodušené obrysy, napojení na říční síť a názvy. Messager, M.L., Lehner, B., Grill, G., Nedeva, I., Schmitt, O. (2016): Estimating the volume and age of water stored in global lakes using a geo-statistical approach. Nature Communications: 13603. doi: 10.1038/ncomms13603.</li>
+  <li>Doplněné názvy toků a občasné toky: © přispěvatelé <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Soubor <a href="data/osm-names.json.gz">osm-names.json.gz</a> je dostupný pod licencí <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>.</li>
   <li>Podkladová mapa: <a href="https://openfreemap.org">OpenFreeMap</a>, © OpenMapTiles, data © přispěvatelé <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</li>
   <li>Stínovaný terén: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles</a>.</li>
   <li>Zobrazení mapy: <a href="https://maplibre.org">MapLibre GL JS</a>.</li>

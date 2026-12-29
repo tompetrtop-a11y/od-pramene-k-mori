@@ -238,7 +238,11 @@ riv.forEach((v, id) => {
 // ---------- očíslování ----------
 const newIdx = new Int32Array(n), order = new Int32Array(n), rs = new Int32Array(n);
 let c = 0;
-for (let o = 0; o < n; o++) if (next[o] < 0) {
+// Řeky končící v téže bezodtoké ploše (Kaspické moře) jdou za sebou, takže i její povodí je jeden interval.
+const lakes = JSON.parse(fs.readFileSync(path.join(root, 'raw/lakes/net.json')));
+const first = lakes.flatMap((l) => l.term), seen = new Set(first);
+const rootsOrder = [...first]; for (let o = 0; o < n; o++) if (next[o] < 0 && !seen.has(o)) rootsOrder.push(o);
+for (const o of rootsOrder) {
   const st = [[o, -1]];
   while (st.length) {
     const [i, head] = st.pop();
@@ -292,4 +296,29 @@ const json = out.map(({ s, r, end, endo }) => {
 });
 fs.writeFileSync(path.join(root, 'raw/rivers.json'), JSON.stringify({ n, rivers: json }));
 fs.writeFileSync(path.join(data, 'rivers.json.gz'), gzipSync(JSON.stringify({ n, rivers: json }), { level: 9 }));
+
+// ---------- vodní plochy ----------
+const ISO = { Albania: 'AL', Armenia: 'AM', Austria: 'AT', Azerbaijan: 'AZ', Belarus: 'BY', Belgium: 'BE', 'Bosnia and Herzegovina': 'BA', Bulgaria: 'BG', Croatia: 'HR', Cyprus: 'CY', 'Czech Republic': 'CZ', Czechia: 'CZ', Denmark: 'DK', Estonia: 'EE', Finland: 'FI', France: 'FR', Georgia: 'GE', Germany: 'DE', Greece: 'GR', Hungary: 'HU', Iceland: 'IS', Iran: 'IR', Iraq: 'IQ', Ireland: 'IE', Israel: 'IL', Italy: 'IT', Jordan: 'JO', Kazakhstan: 'KZ', Kosovo: 'XK', Kuwait: 'KW', Latvia: 'LV', Lebanon: 'LB', Lithuania: 'LT', Luxembourg: 'LU', Macedonia: 'MK', 'North Macedonia': 'MK', Moldova: 'MD', Montenegro: 'ME', Netherlands: 'NL', Norway: 'NO', Oman: 'OM', Poland: 'PL', Portugal: 'PT', Qatar: 'QA', Romania: 'RO', Russia: 'RU', 'Saudi Arabia': 'SA', Serbia: 'RS', 'Republic of Serbia': 'RS', Egypt: 'EG', Pakistan: 'PK', Bahrain: 'BH', 'Northern Cyprus': 'CY', Slovakia: 'SK', Slovenia: 'SI', Spain: 'ES', Sweden: 'SE', Switzerland: 'CH', Syria: 'SY', Turkey: 'TR', Turkmenistan: 'TM', Ukraine: 'UA', 'United Arab Emirates': 'AE', 'United Kingdom': 'GB', Uzbekistan: 'UZ', Yemen: 'YE', Afghanistan: 'AF' };
+const cap = (s) => s && s[0].toUpperCase() + s.slice(1);
+const badCountry = new Set();
+const web = lakes.map((l) => {
+  const w = l.w ?? {}, nm = [w.cs, w.mul, w.en, w.any].filter(isName).map(cap), all = [...new Set(nm.length ? nm : l.hl ? [l.hl] : [])];
+  if (l.country && !ISO[l.country]) badCountry.add(l.country);
+  const r = { h: l.h, w: w.id, n: all[0], alt: all.length > 1 ? all.slice(1) : undefined, cc: ISO[l.country], A: Math.round(l.A * 100) / 100, V: Math.round(l.V * 100) / 100, e: l.vs === 3 ? 1 : undefined, D: l.D, z: l.z, k: l.type > 1 ? l.type : undefined, b: l.bb };
+  // Tuz a Kara-Bogaz-Gol jsou mělké (řádově metry), zdroj jim ale dává průměrnou hloubku 45 a 101 m.
+  if (['Tuz', 'Kara-Bogaz-Gol'].includes(r.n) && l.A > 1000) r.V = r.D = 0;
+  if (l.o >= 0) r.o = newIdx[l.o];
+  if (l.term.length) { const t = l.term.map((i) => newIdx[i]); r.a = Math.min(...t); r.c = Math.max(...t.map((i) => i + size[i])); }
+  if (l.o < 0 && !l.term.length) { r.W = Math.round(l.W * 10) / 10; r.q = l.q; }
+  // Pojmenovaná řeka často končí či začíná pár úseků od břehu (Sarca → Gardské jezero → Mincio).
+  if (l.o >= 0) {
+    r.i = [...new Set(l.inf.map((i0) => { for (let i = i0, k = 0; i !== undefined && k < 8; k++) { if (own[i] >= 0) return newIdx[i]; const u = ups[i][0]; if (u === undefined || area[u] < 0.75 * area[i0]) break; i = u; } return newIdx[i0]; }))];
+    if (own[l.o] < 0) for (let i = next[l.o], k = 0; i >= 0 && k < 12 && area[i] < 1.35 * area[l.o]; i = next[i], k++) if (own[i] >= 0) { r.f = newIdx[riv[own[i]].bot]; break; }
+  }
+  return r;
+});
+if (badCountry.size) console.log('neznámé země', [...badCountry].join(', '));
+fs.writeFileSync(path.join(root, 'raw/lakes.json'), JSON.stringify(web));
+fs.writeFileSync(path.join(data, 'lakes.json.gz'), gzipSync(JSON.stringify(web), { level: 9 }));
+console.log(`vodních ploch ${web.length}, s názvem ${web.filter((l) => l.n).length}`);
 console.log(`úseků ${n}, řek ${json.length}, celkem ${((Date.now() - t) / 1000).toFixed(0)} s`);

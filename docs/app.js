@@ -3,6 +3,10 @@ import * as maplibregl from './vendor/maplibre-gl.mjs';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const bare = (s) => s.replace(/^(udolni |vodni |prehradni )?(nadrz|prehrada|dilo|rybnik|jezero|lake|lago di|lac de|lac du|ozero) | (rybnik|prehrada|jezero|(prehradni |vodni )?nadrz|lake)$/g, '').trim();
+// Do pořadí podle objemu a hloubky patří jen plochy s doloženým objemem, ne s odhadem z terénu (e).
+// Hloubka nádrží (k) vychází z objemu plné nádrže a často menší rozlohy, proto se neřadí.
+const ranked = (l, m) => !l.unnamed && l[m] > 0 && !(l.e && (m === 'V' || m === 'D')) && !(l.k && m === 'D');
 const num = (x, d = 0) => x.toLocaleString('cs-CZ', { maximumFractionDigits: d });
 const smart = (x) => num(x, x < 10 ? 1 : 0);
 const plural = (k, a, b, c) => `${num(k)} ${k === 1 ? a : k > 1 && k < 5 ? b : c}`;
@@ -11,7 +15,7 @@ const ccName = (c) => (c === 'XK' ? 'Kosovo' : country.of(c));
 
 // ---------- data ----------
 // Úseky jsou očíslované tak, že řeka je interval [start, end) a vše proti proudu interval [i, i+size[i]).
-let N, nx, size, rs, len, area, q, X, Y, rivers, byStart, byId, basinAt, basinIdx, basinArea;
+let N, nx, size, rs, len, area, q, X, Y, rivers, byStart, byId, basinAt, basinIdx, basinArea, lakes, lakesOn, sinkLake;
 
 const end = (s) => { let e = s + 1; while (e < N && rs[e] === s) e++; return e; };
 
@@ -23,7 +27,8 @@ const unzip = async (u, signal) => {
 };
 
 async function load() {
-  const [j, b, h] = await Promise.all([unzip('data/rivers.json.gz').then((x) => JSON.parse(new TextDecoder().decode(x))), unzip('data/reaches.gz'), get('data/basins.bin').then((r) => r.arrayBuffer())]);
+  const json = (u) => unzip(u).then((x) => JSON.parse(new TextDecoder().decode(x)));
+  const [j, b, h, lk, extra] = await Promise.all([json('data/rivers.json.gz'), unzip('data/reaches.gz'), get('data/basins.bin').then((r) => r.arrayBuffer()), json('data/lakes.json.gz'), json('data/osm-names.json.gz')]);
   N = j.n;
   // opak kódování v build/2-network.mjs
   const p = new Uint8Array(b);
@@ -36,7 +41,8 @@ async function load() {
   const nb = h.byteLength / 8;
   basinIdx = new Int32Array(h, 0, nb); basinArea = new Float32Array(h, nb * 4, nb);
   basinAt = new Set(basinIdx);
-  rivers = j.rivers;
+  // názvy z OpenStreetMap jsou v samostatném souboru (licence ODbL): [úsek u ústí, název, země]
+  rivers = j.rivers.concat(extra.names.map(([s, n, cc]) => ({ s, id: 'o' + s, osm: true, n, alt: [], cc: cc ? [cc] : [], L: 0 })));
   byStart = new Map(); byId = new Map();
   for (const r of rivers) {
     byStart.set(r.s, r); byId.set(r.id, r);
@@ -49,6 +55,22 @@ async function load() {
   }
   for (const r of rivers) { r.p = namedBelow(r.s); if (r.p) r.p.kids.push(r); }
   for (const m of ['q', 'len', 'area']) [...rivers].sort((a, b) => b[m] - a[m]).forEach((r, i) => { r['rk_' + m] = i + 1; });
+
+  for (const s of extra.dry ?? []) if (byStart.has(s)) byStart.get(s).dry = true;
+
+  // vodní plochy: o = úsek, kterým odtékají; [a, c) = povodí bezodtoké plochy; i = úseky, kterými vtéká voda
+  lakes = lk; lakesOn = new Map(); sinkLake = new Map();
+  lakes.forEach((l, i) => {
+    l.fo = l.f; l.lake = true; l.i0 = i; l.alt ??= []; l.cc = l.cc ? [l.cc] : []; l.unnamed = !l.n; l.f = l.n ? [...new Set([l.n, ...l.alt].map(fold).flatMap((x) => [x, bare(x)]))].filter(Boolean) : []; l.n ??= 'Bezejmenná vodní plocha';
+    l.id = l.w ?? 'h' + l.h; if (!byId.has(l.id)) byId.set(l.id, l);
+    // Slepá ramena a tůně u velkých řek mají v HydroLAKES přiřazený celý tok řeky; ve skutečnosti jen leží vedle ní.
+    if (l.o !== undefined && l.A < q[l.o] / 200) { l.side = l.o; l.o = l.fo = l.i = undefined; l.W = l.q = 0; }
+    if (l.o !== undefined) { l.W = area[l.o]; l.q = q[l.o]; if (!lakesOn.has(rs[l.o])) lakesOn.set(rs[l.o], []); lakesOn.get(rs[l.o]).push(l); }
+    if (l.a !== undefined) { l.W = 0; l.q = 0; l.i = []; for (let k = l.a; k < l.c; k += size[k]) { l.W += area[k]; l.q += q[k]; l.i.push(k); sinkLake.set(k, l); } }
+    l.i ??= [];
+  });
+  for (const a of lakesOn.values()) a.sort((x, y) => y.o - x.o);
+  for (const m of ['A', 'V', 'D', 'W']) lakes.filter((l) => ranked(l, m)).sort((a, b) => b[m] - a[m]).forEach((l, i) => { l['rk_' + m] = i + 1; });
 }
 
 // nejbližší pojmenovaná řeka po proudu
@@ -98,42 +120,52 @@ async function initMap() {
   fill('basin', 0.33); fill('basin-approx', 0.15);
   const line = (id, color, k, a, filter) => add({ id, type: 'line', source: 'h', 'source-layer': 'r', ...(filter && { filter }), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': W(k, a) } });
   line('net', '#8fb8cc', 1, 0);
+  add({ id: 'lakes', type: 'fill', source: 'h', 'source-layer': 'l', paint: { 'fill-color': '#9fcbe2' } });
+  add({ id: 'lake-self', type: 'fill', source: 'h', 'source-layer': 'l', filter: none, paint: { 'fill-color': '#0b4f8a' } });
   line('up', '#1f8fc4', 1.15, 0.2, none);
   line('down', '#d9622b', 1, 1.8, none);
   line('self', '#0b4f8a', 1.1, 1.8, none);
 
+  // Plocha má přednost před tokem, který jí protéká, pokud je na obrazovce dost velká na kliknutí.
   const pick = (p) => {
     const f = map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], { layers: ['net'] });
-    return f.length ? f.reduce((a, b) => (b.properties.w > a.properties.w ? b : a)).properties.i : -1;
+    const i = f.length ? f.reduce((a, b) => (b.properties.w > a.properties.w ? b : a)).properties.i : -1;
+    const l = map.queryRenderedFeatures(p, { layers: ['lakes'] }).map((x) => lakes?.[x.properties.i]).filter(Boolean)[0];
+    const px = (40075 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
+    if (l && (i < 0 || Math.sqrt(l.A) / px > 9)) return { lake: l };
+    return i >= 0 ? { i } : null;
   };
-  map.on('click', (e) => { const i = pick(e.point); if (i >= 0) select(riverAt(rs[i]), { fly: false }); });
+  map.on('click', (e) => { const h = pick(e.point); if (h && lakes) select(h.lake ?? riverAt(rs[h.i]), { fly: false }); });
   const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
   map.on('mousemove', (e) => {
-    const i = pick(e.point);
-    map.getCanvas().style.cursor = i >= 0 ? 'pointer' : '';
-    if (i < 0) { tip.remove(); return; }
-    const r = byStart.get(rs[i]);
-    tip.setLngLat(e.lngLat).setHTML(`<b>${esc(r ? r.n : 'Bezejmenný tok')}</b><br>průtok zde ${smart(q[i])} m³/s`).addTo(map);
+    const h = lakes && pick(e.point);
+    map.getCanvas().style.cursor = h ? 'pointer' : '';
+    if (!h) { tip.remove(); return; }
+    const r = h.lake ?? byStart.get(rs[h.i]);
+    tip.setLngLat(e.lngLat).setHTML(`<b>${esc(r ? r.n : 'Bezejmenný tok')}</b><br>${h.lake ? `rozloha ${smart(r.A)} km²` : `průtok zde ${smart(q[h.i])} m³/s`}`).addTo(map);
   });
   map.on('mouseout', () => tip.remove());
 }
 
 function show(r, fly) {
-  const s = r.s, e = s + size[s];
+  // [s, e) = vše, odkud sem teče voda; next = úsek, kterým cesta pokračuje dál
+  const [s, e] = !r.lake ? [r.s, r.s + size[r.s]] : r.o !== undefined ? [r.o, r.o + size[r.o]] : r.a !== undefined ? [r.a, r.c] : [0, 0];
+  const next = !r.lake ? nx[r.s] : r.o ?? -1;
   let cov = 0; for (let k = 0; k < basinIdx.length; k++) if (basinIdx[k] >= s && basinIdx[k] < e) cov += basinArea[k];
-  r.cov = cov / r.area;
+  r.cov = e > s ? cov / (r.lake ? r.W : r.area) : 1;
   const down = [];
-  for (let i = nx[s]; i >= 0; i = nx[rs[i]]) down.push(range(rs[i], i + 1));
+  for (let i = next; i >= 0; i = nx[rs[i]]) down.push(range(rs[i], i + 1));
   map.setFilter('basin', range(s, e));
   let o = -1;
   if (r.cov < 0.6) for (o = s; o >= 0 && !basinAt.has(o); o = nx[o]);
   map.setFilter('basin-approx', o >= 0 ? ['==', ['get', 'i'], o] : none);
   map.setFilter('up', range(s, e));
-  map.setFilter('self', range(s, r.e));
+  map.setFilter('self', r.lake ? none : range(s, r.e));
+  map.setFilter('lake-self', r.lake ? ['==', ['get', 'i'], r.i0] : none);
   map.setFilter('down', down.length ? ['any', ...down] : none);
   $('#legend').hidden = false;
   if (fly) {
-    let a = 999, b = 999, c = -999, d = -999;
+    let [a, b, c, d] = r.lake ? r.b : [999, 999, -999, -999];
     for (let i = s; i < e; i++) { a = Math.min(a, X[i]); c = Math.max(c, X[i]); b = Math.min(b, Y[i]); d = Math.max(d, Y[i]); }
     map.fitBounds([[a, b], [c, d]], { padding: Math.min(90, innerWidth / 9), maxZoom: 11, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900 });
   }
@@ -144,29 +176,73 @@ let cur = null, sortKids = 'q';
 const M = { q: ['Průtok', 'm³/s'], len: ['Délka', 'km'], area: ['Povodí', 'km²'] };
 
 function select(r, { fly = true, push = true } = {}) {
-  cur = r; tab('river'); show(r, fly); renderRiver(); $('#river').scrollTop = 0;
-  if (push) { const h = '#' + (r.unnamed ? 'u' + r.s : r.id); if (location.hash !== h) history.pushState(null, '', h); }
+  cur = r; tab('river'); show(r, fly); render(); $('#river').scrollTop = 0;
+  if (push) { const h = '#' + ((r.unnamed || r.osm) && !r.lake ? `m${X[r.s].toFixed(3)},${Y[r.s].toFixed(3)}` : r.id); if (location.hash !== h) history.pushState(null, '', h); }
 }
 
-function seaOf(r) {
-  let o = r; while (o.p) o = o.p;
-  let i = r.s; while (nx[i] >= 0) i = nx[i];
-  if (rs[i] === o.s || rs[i] === r.s) return o.end || (o.endo ? 'Bezodtoká oblast' : 'Moře');
-  return 'Moře nebo bezodtoká oblast';
+// Kudy voda pokračuje od úseku i: pojmenované řeky, plochy na nich a nakonec moře. before = přeskočit plochy až po tento úsek.
+function course(i, before = Infinity) {
+  const out = []; let last = -1;
+  const names = (l) => `<button class="link" data-l="${l.i0}">${esc(l.n)}</button>`;
+  for (; i >= 0; i = nx[rs[i]]) {
+    const r = byStart.get(rs[i]), on = (lakesOn.get(rs[i]) ?? []).filter((l) => !l.unnamed && l.o <= i && l.o < before);
+    if (r) {
+      const big = new Set([...on].sort((a, b) => b.A - a.A).slice(0, 5));
+      out.push(`<li><button class="link" data-s="${r.s}">${esc(r.n)}</button>${on.length ? `<span class="sub">přes: ${on.filter((l) => big.has(l)).map(names).join(', ')}${on.length > 5 ? ` a ještě ${on.length - 5}` : ''}</span>` : ''}</li>`);
+    } else for (const l of on) out.push(`<li>${names(l)}</li>`);
+    last = rs[i];
+  }
+  return { html: out.join(''), last };
+}
+function seaHtml(root) { // root = poslední úsek po proudu
+  const l = sinkLake.get(root), r = byStart.get(rs[root]);
+  if (l && !l.unnamed) return `<li><button class="link" data-l="${l.i0}">${esc(l.n)}</button></li>`;
+  return `<li>${esc(r ? r.end || (r.endo ? 'Bezodtoká oblast' : 'Moře') : 'Moře nebo bezodtoká oblast')}</li>`;
+}
+const render = () => (cur.lake ? renderLake() : renderRiver());
+const head = (r) => `<h2>${esc(r.n)}</h2><span class="sub">${esc([r.lake ? { 2: 'nádrž', 3: 'jezero s regulovaným odtokem' }[r.k] ?? (r.A > 20 ? 'jezero' : 'jezero nebo rybník') : '', r.alt.join(', '), r.cc.map(ccName).join(', ')].filter(Boolean).join(' · '))}</span>`;
+const small = '<p class="note">Tento tok je menší než nejjemnější dílčí povodí v datech. Na mapě je světle celé dílčí povodí, ve kterém leží; číslo výše platí jen pro tok samotný.</p>';
+
+function renderLake() {
+  const l = cur, none = l.o === undefined && l.a === undefined, by0 = l.side === undefined ? null : byStart.get(rs[l.side]);
+  const stat = (t, v, u, m, est) => `<div><dt>${t}</dt><dd>${est ? '≈ ' : ''}${v} <small>${u}</small>${l['rk_' + m] ? `<div class="rk">${num(l['rk_' + m])}. v žebříčku</div>` : ''}</dd></div>`;
+  const vol = l.V >= 10000 ? [smart(l.V / 1000), 'km³'] : [smart(l.V), 'mil. m³'];
+  const by = new Map(); for (const i of l.i) { const k = rs[i], p = by.get(k); if (!p || q[i] > p) by.set(k, q[i]); }
+  const named = [...by].filter(([k]) => byStart.has(k)).sort((a, b) => b[1] - a[1]), rest = by.size - named.length;
+  const away = l.o === undefined ? null : byStart.get(rs[l.fo ?? l.o]);
+  const c = l.o === undefined ? null : course(l.o, l.o);
+  $('#river').innerHTML = `${head(l)}
+    <dl class="stats">${stat('Rozloha', smart(l.A), 'km²', 'A')}${l.V > 0 ? stat('Objem', ...vol, 'V', l.e) + stat('Průměrná hloubka', num(l.D, 1), 'm', 'D', l.e || l.k) : ''}${l.side !== undefined ? '' : stat('Povodí', smart(l.W), 'km²', 'W') + stat(l.a !== undefined ? 'Přitéká' : 'Odtéká', smart(l.q), 'm³/s')}${stat('Hladina', num(l.z), 'm n. m.')}</dl>
+    ${l.e ? '<p class="note">Objem a hloubka jsou odhad z tvaru okolního terénu.</p>' : l.k && l.V > 0 ? '<p class="note">Objem platí pro plnou nádrž, rozloha může být z doby s nižší hladinou. Hloubka je proto spíš horní odhad.</p>' : ''}
+    <h3>Odtok a cesta k moři</h3>
+    ${l.side !== undefined ? `<p class="note" style="margin:0">Leží u ${by0 ? `řeky <button class="link" data-s="${by0.s}">${esc(by0.n)}</button>` : 'velké řeky bez názvu'}. Jak je s ní propojená, z dat nepoznáme.</p>` : none ? '<p class="note" style="margin:0">Plocha je menší než říční síť v datech, takže její odtok neznáme.</p>' : l.a !== undefined ? '<p class="note" style="margin:0">Bezodtoká plocha: voda z ní neodtéká, jen se vypařuje nebo vsakuje.</p>'
+      : `<ol class="course"><li><b>${esc(l.n)}</b></li>${c.html}${seaHtml(c.last)}</ol>${away ? '' : '<p class="note">Odtékající tok nemá v datech název.</p>'}`}
+    ${none ? '' : `<h3>Přítoky</h3>
+    <p class="note" style="margin:0 0 8px">${by.size ? `Přitéká sem ${plural(by.size, 'tok', 'toky', 'toků')}${rest ? `, z toho ${num(rest)} bez názvu` : ''}. Průtok je uvedený u vtoku.` : 'V datech nemá žádný přítok.'}</p>
+    <ul class="tree">${named.map(([k, v]) => `<li><div class="row"><span></span><button class="nm" data-s="${k}">${esc(byStart.get(k).n)}</button><span class="val">${smart(v)} m³/s</span></div></li>`).join('')}</ul>`}`;
+}
+
+function lakesHtml(r) {
+  const all = (lakesOn.get(r.s) ?? []), on = all.filter((l) => !l.unnamed), un = all.length - on.length, sink = sinkLake.get(r.s);
+  if (!all.length) return '';
+  const row = (l) => `<li><div class="row"><span></span><button class="nm" data-l="${l.i0}">${esc(l.n)}</button><span class="val">${smart(l.A)} km²</span></div></li>`;
+  const list = on.slice(0, 12).map(row).join(''), more = on.slice(12).map(row).join('');
+  return `<h3>Vodní plochy na toku</h3>${on.length ? `<p class="note" style="margin:0 0 8px">Od pramene k ústí${un ? `, další ${num(un)} bez názvu` : ''}.</p>` : `<p class="note" style="margin:0">Bez názvu: ${num(un)}.</p>`}
+    <ul class="tree">${list}</ul>${more ? `<details><summary>Zobrazit dalších ${on.length - 12}</summary><ul class="tree">${more}</ul></details>` : ''}`;
 }
 
 function renderRiver() {
-  const r = cur, chain = []; for (let k = r.p; k; k = k.p) chain.push(k);
+  const r = cur, c = course(nx[r.s]);
   const named = countNamed(r);
   let streams = 0, total = 0; for (let i = r.s; i < r.s + size[r.s]; i++) { total += len[i]; if (rs[i] === i) streams++; }
   const stat = (m) => `<div><dt>${M[m][0]}</dt><dd>${smart(r[m])} <small>${M[m][1]}</small>${r.unnamed ? '' : `<div class="rk">${num(r['rk_' + m])}. v žebříčku</div>`}</dd></div>`;
   $('#river').innerHTML = `
-    <h2>${esc(r.n)}</h2>
-    <span class="sub">${esc([r.alt.join(', '), r.cc.map(ccName).join(', ')].filter(Boolean).join(' · '))}</span>
+    ${head(r)}
     <dl class="stats">${stat('q')}${stat('len')}${stat('area')}</dl>
-    ${r.cov < 0.6 ? '<p class="note">Tento tok je menší než nejjemnější dílčí povodí v datech. Na mapě je světle celé dílčí povodí, ve kterém leží; číslo výše platí jen pro tok samotný.</p>' : ''}
+    ${r.dry ? '<p class="note">Občasný tok: podle OpenStreetMap je koryto část roku suché. Průtok výše je dlouhodobý průměr z modelu.</p>' : ''}${r.osm ? '<p class="note">Název je z OpenStreetMap.</p>' : ''}${r.cov < 0.6 ? small : ''}
     <h3>Cesta k moři</h3>
-    <ol class="course"><li><b>${esc(r.n)}</b></li>${chain.map((k) => `<li><button class="link" data-s="${k.s}">${esc(k.n)}</button></li>`).join('')}<li>${esc(seaOf(r))}</li></ol>
+    <ol class="course"><li><b>${esc(r.n)}</b></li>${c.html}${seaHtml(c.last < 0 ? r.s : c.last)}</ol>
+    ${lakesHtml(r)}
     <div class="head"><h3>Přítoky</h3>${r.kids.length > 1 ? `<select id="ks" aria-label="Řazení přítoků"><option value="q">podle průtoku</option><option value="len">podle délky</option><option value="area">podle povodí</option><option value="pos">od ústí k prameni</option></select>` : ''}</div>
     <p class="note" style="margin:0 0 8px">${streams > 1 ? `Vodu sem svádí ${plural(streams - 1, 'tok', 'toky', 'toků')}, z toho ${named} s názvem. Celá síť měří ${num(total)} km.` : 'V datech nemá žádný přítok.'}</p>
     <ul class="tree">${kidsHtml(r)}</ul>`;
@@ -182,6 +258,7 @@ function kidsHtml(r) {
 $('#river').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.s) select(byStart.get(+b.dataset.s));
+  if (b.dataset.l) select(lakes[+b.dataset.l]);
   if (b.dataset.x) {
     const li = b.closest('li'), open = li.querySelector(':scope > ul');
     if (open) open.remove(); else li.insertAdjacentHTML('beforeend', `<ul>${kidsHtml(byStart.get(+b.dataset.x))}</ul>`);
@@ -190,42 +267,49 @@ $('#river').addEventListener('click', (e) => {
 });
 
 // ---------- žebříčky ----------
-const rank = { m: 'q', cc: '', sea: false, k: 50 };
+const ML = { A: ['Rozloha', 'km²'], V: ['Objem', 'mil. m³'], D: ['Hloubka', 'm'], W: ['Povodí', 'km²'] };
+const rank = { kind: 'r', r: 'q', l: 'A', cc: '', sea: false, k: 50 };
 function renderRank() {
-  let list = rivers.filter((r) => (!rank.cc || r.cc.includes(rank.cc)) && (!rank.sea || !r.p)).sort((a, b) => b[rank.m] - a[rank.m]);
-  const all = list.length, max = list[0]?.[rank.m] || 1; list = list.slice(0, rank.k);
-  const ccs = [...new Set(rivers.flatMap((r) => r.cc))].sort((a, b) => ccName(a).localeCompare(ccName(b), 'cs'));
+  const isL = rank.kind === 'l', MM = isL ? ML : M, m = rank[rank.kind], src = isL ? lakes.filter((l) => ranked(l, m)) : rivers;
+  let list = src.filter((r) => (!rank.cc || r.cc.includes(rank.cc)) && (isL || !rank.sea || !r.p) && r[m] > 0).sort((a, b) => b[m] - a[m]);
+  const all = list.length, max = list[0]?.[m] || 1; list = list.slice(0, rank.k);
+  const ccs = [...new Set(src.flatMap((r) => r.cc))].sort((a, b) => ccName(a).localeCompare(ccName(b), 'cs'));
+  if (rank.cc && !ccs.includes(rank.cc)) ccs.push(rank.cc);
   $('#rank').innerHTML = `
-    <div class="metrics">${Object.keys(M).map((m) => `<button data-m="${m}" aria-pressed="${m === rank.m}">${M[m][0]}</button>`).join('')}</div>
+    <div class="metrics kinds"><button data-k="r" aria-pressed="${!isL}">Řeky</button><button data-k="l" aria-pressed="${isL}">Vodní plochy</button></div>
+    <div class="metrics">${Object.keys(MM).map((k) => `<button data-m="${k}" aria-pressed="${k === m}">${MM[k][0]}</button>`).join('')}</div>
     <div class="opts"><select id="rc" aria-label="Země"><option value="">Všechny země</option>${ccs.map((c) => `<option value="${c}">${esc(ccName(c))}</option>`).join('')}</select>
-    <label><input type="checkbox" id="rsea" ${rank.sea ? 'checked' : ''}> jen řeky, které nekončí v jiné řece</label></div>
-    <ol class="ranks">${list.map((r, i) => `<li><button data-s="${r.s}"><span class="no">${i + 1}.</span><span>${esc(r.n)}</span><span class="v">${smart(r[rank.m])} ${M[rank.m][1]}</span><span class="bar" style="width:${(100 * r[rank.m]) / max}%"></span></button></li>`).join('')}</ol>
+    ${isL ? '' : `<label><input type="checkbox" id="rsea" ${rank.sea ? 'checked' : ''}> jen řeky, které nekončí v jiné řece</label>`}</div>
+    <ol class="ranks">${list.map((r, i) => `<li><button data-${isL ? `l="${r.i0}"` : `s="${r.s}"`}><span class="no">${i + 1}.</span><span>${esc(r.n)}</span><span class="v">${smart(r[m])} ${MM[m][1]}</span><span class="bar" style="width:${(100 * r[m]) / max}%"></span></button></li>`).join('')}</ol>
     ${all > rank.k ? '<button class="more">Zobrazit dalších 50</button>' : ''}
-    <p class="note">Průtok je dlouhodobý průměr u ústí podle modelu HydroRIVERS, ne měření. Hodnoty platí pro celou řeku, i když zemí jen protéká. Délka je z Wikidat; kde chybí nebo nesedí, je spočtená ze sítě.</p>`;
+    <p class="note">${isL ? 'Jen plochy s názvem. Rozlohy jsou z databáze HydroLAKES a u nádrží závisí na výšce hladiny. V pořadí podle objemu a hloubky jsou jen plochy s doloženým objemem; hloubka je průměrná a řadí se jen přírodní jezera. Země je ta, ve které leží odtok.' : 'Průtok je dlouhodobý průměr u ústí podle modelu HydroRIVERS, ne měření. Hodnoty platí pro celou řeku, i když zemí jen protéká. Délka je z Wikidat; kde chybí nebo nesedí, je spočtená ze sítě.'}</p>`;
   $('#rc').value = rank.cc;
   $('#rc').onchange = (e) => { rank.cc = e.target.value; rank.k = 50; renderRank(); };
-  $('#rsea').onchange = (e) => { rank.sea = e.target.checked; rank.k = 50; renderRank(); };
+  if (!isL) $('#rsea').onchange = (e) => { rank.sea = e.target.checked; rank.k = 50; renderRank(); };
 }
 $('#rank').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.m) { rank.m = b.dataset.m; rank.k = 50; renderRank(); } else if (b.dataset.s) select(byStart.get(+b.dataset.s)); else { rank.k += 50; renderRank(); }
+  if (b.dataset.s) return select(byStart.get(+b.dataset.s));
+  if (b.dataset.l) return select(lakes[+b.dataset.l]);
+  if (b.dataset.k) { rank.kind = b.dataset.k; rank.k = 50; } else if (b.dataset.m) { rank[rank.kind] = b.dataset.m; rank.k = 50; } else rank.k += 50;
+  renderRank();
 });
 function tab(t) {
   for (const k of ['river', 'rank']) { $('#' + k).hidden = k !== t; $('#tab-' + k).setAttribute('aria-selected', k === t); }
 }
 $('#tab-river').onclick = () => tab('river');
-$('#tab-rank').onclick = () => { tab('rank'); if (rivers) renderRank(); };
+$('#tab-rank').onclick = () => { tab('rank'); if (lakes) renderRank(); };
 
 // ---------- hledání ----------
 const inp = $('#q'), hits = $('#hits'); let found = [], act = 0;
 function search() {
   const s = fold(inp.value.trim());
-  found = !s || !rivers ? [] : rivers.map((r) => [r, Math.min(...r.f.map((f) => (f === s ? 0 : f.startsWith(s) ? 1 : f.includes(s) ? 2 : 9)))]).filter((x) => x[1] < 9).sort((a, b) => a[1] - b[1] || b[0].q - a[0].q).slice(0, 12).map((x) => x[0]);
+  found = !s || !lakes ? [] : [...rivers, ...lakes.filter((l) => !l.unnamed)].map((r) => [r, Math.min(...r.f.map((f) => (f === s ? 0 : f.startsWith(s) ? 1 : f.includes(s) ? 2 : 9)))]).filter((x) => x[1] < 9).sort((a, b) => a[1] - b[1] || (b[0].lake ? b[0].A * 3 : b[0].q) - (a[0].lake ? a[0].A * 3 : a[0].q)).slice(0, 14).map((x) => x[0]);
   act = 0; drawHits(!!s);
 }
 function drawHits(open) {
   hits.hidden = !open; inp.setAttribute('aria-expanded', open);
-  hits.innerHTML = found.map((r, i) => `<li role="option" id="h${i}" aria-selected="${i === act}" data-i="${i}">${esc(r.n)}<small>${esc([r.p ? 'přítok: ' + r.p.n : r.end, r.cc.map(ccName).join(', ')].filter(Boolean).join(' · '))}</small></li>`).join('') || '<li>Žádná řeka tohoto názvu v datech není. Zkuste ji vybrat na mapě.</li>';
+  hits.innerHTML = found.map((r, i) => `<li role="option" id="h${i}" aria-selected="${i === act}" data-i="${i}">${esc(r.n)}<small>${esc([r.lake ? `vodní plocha, ${smart(r.A)} km²` : r.p ? 'vlévá se do: ' + r.p.n : r.end, r.cc.map(ccName).join(', ')].filter(Boolean).join(' · '))}</small></li>`).join('') || '<li>Řeka ani vodní plocha tohoto názvu v datech není. Zkuste ji vybrat na mapě.</li>';
   if (open && found.length) inp.setAttribute('aria-activedescendant', 'h' + act); else inp.removeAttribute('aria-activedescendant');
 }
 const choose = (r) => { inp.value = ''; drawHits(false); inp.blur(); select(r); };
@@ -242,14 +326,16 @@ hits.onmousedown = (e) => { const li = e.target.closest('[data-i]'); if (li) { e
 // ---------- start ----------
 function fromHash() {
   const h = decodeURIComponent(location.hash.slice(1));
-  const r = byId.get(h) ?? (/^u\d+$/.test(h) && +h.slice(1) < N ? riverAt(rs[+h.slice(1)]) : null);
+  let r = byId.get(h);
+  const m = h.match(/^m(-?[\d.]+),(-?[\d.]+)$/); // bezejmenný tok podle polohy ústí, aby odkaz přežil přečíslování dat
+  if (!r && m) { let b = 0.02, o = -1; for (let i = 0; i < N; i++) if (rs[i] === i) { const e = Math.abs(X[i] - m[1]) + Math.abs(Y[i] - m[2]); if (e < b) { b = e; o = i; } } if (o >= 0) r = riverAt(o); }
   if (r) select(r, { push: false });
   return !!r;
 }
 window.addEventListener('popstate', fromHash);
 try {
   await Promise.all([load(), initMap()]);
-  if (!fromHash()) $('#river').innerHTML = '<p class="empty">Klikněte na řeku v mapě, nebo ji najděte podle názvu. Zobrazí se její přítoky až k pramenům, cesta k moři a plocha, ze které sbírá vodu.</p>';
+  if (!fromHash()) $('#river').innerHTML = '<p class="empty">Klikněte v mapě na řeku nebo vodní plochu, případně ji najděte podle názvu. Zobrazí se přítoky až k pramenům, cesta k moři a povodí, ze kterého sbírá vodu.</p>';
   if (!$('#rank').hidden) renderRank();
 } catch (e) {
   console.error(e);

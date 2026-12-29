@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { readDbf, readShp } from './shp.mjs';
+import { readDbf, readShp, lazyShp } from './shp.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const tilesDir = path.join(root, 'docs/tiles');
@@ -70,6 +70,12 @@ for (let i = 0; i < bs.n; i++) { const o = outlet.get(bd.HYBAS_ID[i]); if (o ===
 fs.writeFileSync(path.join(root, 'docs/data/basins.bin'), Buffer.concat([Buffer.from(Int32Array.from(basin, (b) => b.v[0]).buffer), Buffer.from(Float32Array.from(basin, (b) => b.area).buffer)]));
 console.log(`načteno: ${n} úseků, ${basin.length} povodí s řekou z ${bs.n}, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 
+// vodní plochy; atribut i = pořadí v lakes.json
+const getLake = lazyShp(path.join(root, 'raw/lakes/x/HydroLAKES_polys_v10_shp/HydroLAKES_polys_v10'));
+const lake = JSON.parse(fs.readFileSync(path.join(root, 'raw/lakes/net.json'))).map((l, i) => { const g = merc(getLake(l.rec)); return { g, b: box(g), A: l.A, v: [i] }; });
+console.log(`vodních ploch ${lake.length}`);
+const LMIN = { 3: 150, 4: 40, 5: 8, 6: 1, 7: 0 };
+
 // ---------- dlaždice ----------
 const MIN = { 3: 5000, 4: 1500, 5: 300, 6: 70, 7: 0 };
 const BEXT = { 3: 512, 4: 1024, 5: 2048, 6: 2048, 7: 4096 };
@@ -103,13 +109,14 @@ fs.rmSync(tilesDir, { recursive: true, force: true });
 const list = [];
 let files = 0, bytes = 0;
 for (const z of [3, 4, 5, 6, 7]) {
-  const A = bin(reach, z, (r) => r.area >= MIN[z]), B = bin(basin, z, () => true);
-  for (const id of new Set([...A.keys(), ...B.keys()])) {
+  const A = bin(reach, z, (r) => r.area >= MIN[z]), B = bin(basin, z, () => true), C = bin(lake, z, (l) => l.A >= LMIN[z]);
+  for (const id of new Set([...A.keys(), ...B.keys(), ...C.keys()])) {
     const [x, y] = id.split('/').map(Number), E = BEXT[z];
     const fr = (A.get(id) ?? []).map((r) => ({ v: r.v, g: quant(r.g, z, x, y, 4096, false) })).filter((f) => f.g.length);
     const fb = (B.get(id) ?? []).map((r) => ({ v: r.v, g: quant(r.g, z, x, y, E, true) })).filter((f) => f.g.length);
-    if (!fr.length && !fb.length) continue;
-    const o = gzipSync(Buffer.concat([layer('b', E, 3, fb, ['i']), layer('r', 4096, 2, fr, ['i', 'w'])]), { level: 9 });
+    const fl = (C.get(id) ?? []).map((r) => ({ v: r.v, g: quant(r.g, z, x, y, 4096, true) })).filter((f) => f.g.length);
+    if (!fr.length && !fb.length && !fl.length) continue;
+    const o = gzipSync(Buffer.concat([layer('b', E, 3, fb, ['i']), layer('r', 4096, 2, fr, ['i', 'w']), layer('l', 4096, 3, fl, ['i'])]), { level: 9 });
     list.push(`${z}/${id}`);
     fs.mkdirSync(path.join(tilesDir, String(z), String(x)), { recursive: true });
     fs.writeFileSync(path.join(tilesDir, String(z), String(x), y + '.pbf.gz'), o);

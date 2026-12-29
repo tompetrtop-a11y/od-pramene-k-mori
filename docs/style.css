@@ -28,6 +28,9 @@ h3 { margin: 24px 0 8px; font-size: 15px; font-weight: 650; }
 .stats dt { color: var(--muted); font-size: 13px; }
 .stats dd { margin: 0; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stats dd small { font-size: 13px; font-weight: 400; }
+.stats .sub, .course .link { white-space: normal; }
+.course .sub .link { font-weight: 400; text-decoration: underline; text-decoration-color: #a9bfc5; text-underline-offset: 2px; }
+summary { cursor: pointer; color: var(--self); font-weight: 550; padding: 6px 0; }
 .stats .rk { font-size: 12.5px; font-weight: 400; color: var(--muted); white-space: normal; line-height: 1.3; }
 .note { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 .course { list-style: none; margin: 0; padding: 0; }
@@ -64,6 +67,7 @@ main { position: relative; min-width: 0; }
 #legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 7px 11px; font-size: 13px; background: #fffffff0; border-radius: 6px; box-shadow: 0 1px 4px #14303b33; }
 #legend i { display: inline-block; width: 18px; height: 4px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
 #legend .self { background: var(--self); } #legend .up { background: var(--up); } #legend .down { background: var(--down); }
+#legend .lake { height: 12px; background: #9fcbe2; }
 #legend .basin { height: 12px; background: #3aa6a059; }
 .maplibregl-popup-content { padding: 6px 10px; font: inherit; font-size: 13px; color: var(--ink); }
 @media (max-width: 760px) {

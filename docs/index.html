@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Od pramene k moři</title>
+<meta name="description" content="Interaktivní mapa řek Evropy: přítoky až k pramenům, cesta k moři, povodí a žebříčky.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="panel">
+  <header>
+    <h1>Od pramene k moři</h1>
+    <div class="search">
+      <input id="q" type="search" placeholder="Najít řeku, třeba Sázava" autocomplete="off" role="combobox" aria-label="Najít řeku" aria-expanded="false" aria-controls="hits">
+      <ul id="hits" role="listbox" hidden></ul>
+    </div>
+    <nav role="tablist">
+      <button role="tab" id="tab-river" aria-controls="river" aria-selected="true">Řeka</button>
+      <button role="tab" id="tab-rank" aria-controls="rank" aria-selected="false">Žebříčky</button>
+    </nav>
+  </header>
+  <section id="river" role="tabpanel" aria-labelledby="tab-river"><p class="empty">Načítám říční síť…</p></section>
+  <section id="rank" role="tabpanel" aria-labelledby="tab-rank" hidden></section>
+  <footer><a href="o-datech.html">O datech a licenci</a></footer>
+</aside>
+<main>
+  <div id="map"></div>
+  <div id="legend" hidden>
+    <span><i class="self"></i>vybraná řeka</span>
+    <span><i class="up"></i>přítoky</span>
+    <span><i class="down"></i>cesta k moři</span>
+    <span><i class="basin"></i>povodí</span>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

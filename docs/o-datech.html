@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>O datech – Od pramene k moři</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
 <style>
   :root { color-scheme: light; }
   body { margin: 0 auto; padding: 32px 20px 64px; max-width: 42rem; font: 16px/1.6 "Segoe UI", system-ui, sans-serif; color: #14303b; background: #f7faf9; }
@@ -24,6 +24,7 @@
   <li>Občasné toky označuje OpenStreetMap a značka v něm nemusí být všude. Bez ní může i vyschlé koryto působit jako stálá řeka.</li>
   <li>Vodní plochy jsou od 0,1 km². Rozloha je z databáze HydroLAKES a u nádrží závisí na výšce hladiny, takže může být menší než úřední údaj. Objem a hloubka označené „≈“ jsou odhad z tvaru okolního terénu.</li>
   <li>Každá vodní plocha má v datech nejvýše jeden odtok, i když jich ve skutečnosti může mít víc. Rozdělování řek na ramena síť také nezná.</li>
+  <li>U přehledu zemí je délka řek součtem všech toků v datech, u hraničních řek jen té části, která podle zjednodušené hranice leží v zemi. Vodní plochy na hranici se dělí podle polohy. Hranice jsou s přesností zhruba na kilometr, takže drobné odchylky u nich jsou běžné. Názvy moří u zemí jsou zjednodušené, zálivy a průlivy patří k nejbližšímu moři.</li>
 </ul>
 <h2>Zdroje</h2>
 <ul>
@@ -31,6 +32,7 @@
   <li>Názvy, délky a ústí: <a href="https://www.wikidata.org">Wikidata</a> (CC0), dotazováno přes QLever.</li>
   <li>Vodní plochy: HydroLAKES (<a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>), <a href="https://www.hydrosheds.org">hydrosheds.org</a>, upraveno: výběr ploch, zjednodušené obrysy, napojení na říční síť a názvy. Messager, M.L., Lehner, B., Grill, G., Nedeva, I., Schmitt, O. (2016): Estimating the volume and age of water stored in global lakes using a geo-statistical approach. Nature Communications: 13603. doi: 10.1038/ncomms13603.</li>
   <li>Doplněné názvy toků, opravy polohy řek a občasné toky: © přispěvatelé <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Soubor <a href="data/osm-names.json.gz">osm-names.json.gz</a> je dostupný pod licencí <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>.</li>
+  <li>Hranice zemí: <a href="https://www.naturalearthdata.com">Natural Earth</a> 1:10 mil. (volné dílo), verze podle pohledu Německa. Zobrazení hranic nevyjadřuje postoj ke sporným územím.</li>
   <li>Podkladová mapa: <a href="https://openfreemap.org">OpenFreeMap</a>, © OpenMapTiles, data © přispěvatelé <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</li>
   <li>Stínovaný terén: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles</a>.</li>
   <li>Zobrazení mapy: <a href="https://maplibre.org">MapLibre GL JS</a>.</li>

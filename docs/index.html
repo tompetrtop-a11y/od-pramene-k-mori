@@ -4,30 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Od pramene k moři</title>
-<meta name="description" content="Interaktivní mapa řek a vodních ploch Evropy: přítoky až k pramenům, cesta k moři, povodí a žebříčky.">
-<link rel="icon" href="data:,">
+<meta name="description" content="Interaktivní mapa řek a vodních ploch Evropy: přítoky až k pramenům, cesta k moři, povodí a přehledy zemí.">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<meta name="theme-color" content="#0b4f8a">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <aside id="panel">
   <header>
-    <h1>Od pramene k moři</h1>
+    <h1><a id="home" href="./" title="Zpět na úvod"><img src="logo.svg" alt="" width="30" height="30">Od pramene k moři</a></h1>
     <div class="search">
-      <input id="q" type="search" placeholder="Najít řeku nebo jezero" autocomplete="off" role="combobox" aria-label="Najít řeku nebo jezero" aria-expanded="false" aria-controls="hits">
+      <input id="q" type="search" placeholder="Najít řeku, jezero nebo zemi" autocomplete="off" role="combobox" aria-label="Najít řeku, jezero nebo zemi" aria-expanded="false" aria-controls="hits">
       <ul id="hits" role="listbox" hidden></ul>
     </div>
     <nav role="tablist">
       <button role="tab" id="tab-river" aria-controls="river" aria-selected="true">Detail</button>
-      <button role="tab" id="tab-rank" aria-controls="rank" aria-selected="false">Žebříčky</button>
+      <button role="tab" id="tab-r" aria-controls="rank" aria-selected="false">Řeky</button>
+      <button role="tab" id="tab-l" aria-controls="rank" aria-selected="false">Vodní plochy</button>
+      <button role="tab" id="tab-c" aria-controls="rank" aria-selected="false">Země</button>
     </nav>
   </header>
   <section id="river" role="tabpanel" aria-labelledby="tab-river"><p class="empty">Načítám říční síť…</p></section>
-  <section id="rank" role="tabpanel" aria-labelledby="tab-rank" hidden></section>
+  <section id="rank" role="tabpanel" aria-labelledby="tab-r" hidden></section>
   <footer><a href="o-datech.html">O datech a licenci</a></footer>
 </aside>
 <main>
   <div id="map"></div>
+  <button id="cap" title="Zobrazit podrobnosti" hidden></button>
   <div id="legend" hidden>
     <span><i class="self"></i>vybráno</span>
     <span><i class="up"></i>přítoky</span>
@@ -36,6 +40,6 @@
     <span><i class="basin"></i>povodí</span>
   </div>
 </main>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const dir = path.join(import.meta.dirname, 'docs');
 const port = Number(process.env.PORT) || 8123;
-const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.pbf': 'application/x-protobuf' };
+const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.pbf': 'application/x-protobuf' };
 
 http.createServer((req, res) => {
   let p;

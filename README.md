@@ -26,6 +26,7 @@ node build/1d-osm-names.mjs # názvy toků z OpenStreetMap po čtvercích, trvá
 node build/2-network.mjs    # strom toků a přiřazení názvů
 node build/2b-osm-names.mjs # doplnění chybějících názvů a občasných toků
 node build/3-tiles.mjs      # mapové dlaždice
+node build/3b-countries.mjs # přehled zemí, hranice z Natural Earth v raw/ne/countries.geojson
 node build/4-check.mjs      # kontrola proti známým řekám
 node build/5-check-lakes.mjs # kontrola proti známým jezerům a nádržím
 ```

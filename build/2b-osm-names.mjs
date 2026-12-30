@@ -98,7 +98,9 @@ const comparable = (r, v) => v.w.qid === r.id || [v.w.name, v.w.cs, v.w.en].some
 
 // ---------- přesuny řek zavedených do cizí větve ----------
 const wrongAt = new Map(); // tok → řeka, která na něj podle OSM nepatří
-for (const r of rivers) { const v = winner(r.s, null, 0.5, 0.5); if (v && !hasSrc.has(r.id) && comparable(r, v) && !isIt(r, v)) wrongAt.set(r.s, r); }
+// Když řeka teče dolní částí toku a jen výš přebírá délku přítok (Doamnei × Târgului), je na svém místě.
+const atMouth = (r) => { const { L, by } = stems.get(r.s); let km = 0, low = 1e9; for (const x of by.values()) if (isIt(r, x)) { km += x.km; low = Math.min(low, x.low); } return low < 0.1 * L + 1 && km > Math.max(2.5, 0.08 * L); };
+for (const r of rivers) { const v = winner(r.s, null, 0.5, 0.5); if (v && !hasSrc.has(r.id) && comparable(r, v) && !isIt(r, v) && !atMouth(r)) wrongAt.set(r.s, r); }
 const byCore = new Map(); for (const s of stems.keys()) { const v = winner(s); if (v) { if (!byCore.has(v.core)) byCore.set(v.core, []); byCore.get(v.core).push(s); } }
 let moves = new Map();
 for (const r of wrongAt.values()) {
@@ -116,16 +118,31 @@ for (let again = true; again;) { // cíl musí být volný nebo se uvolnit; na j
   again = false; const used = new Set();
   for (const [r, s] of moves) if (used.has(s) || (named.has(s) && !moves.has(named.get(s)))) { moves.delete(r); again = true; } else used.add(s);
 }
+// Stejná řeka (číslo Wikidat) podle OSM na jiném, bezejmenném toku: patří tam, kde lépe sedí povodí, jinak kde má delší trasu. Dvakrát být nesmí.
+const byId = new Map(rivers.map((r) => [r.id, r])), twin = new Set(), alt = new Map();
+for (const s of stems.keys()) {
+  if (named.has(s)) continue;
+  const v = winner(s), r = v?.w.qid && byId.get(v.w.qid); if (!r || moves.has(r)) continue;
+  if (Math.hypot((X[s] - X[r.s]) * Math.cos((Y[s] * Math.PI) / 180), Y[s] - Y[r.s]) * 111.2 > 90) continue;
+  twin.add(s); if (!alt.has(r) || v.km > alt.get(r).km) alt.set(r, { s, km: v.km });
+}
+let fixed = 0; const taken = new Set(moves.values());
+for (const [r, { s, km }] of alt) {
+  const off = (i) => Math.abs(Math.log(area[i] / r.A)), own = [...(stems.get(r.s)?.by.values() ?? [])].filter((v) => isIt(r, v)).reduce((a, v) => a + v.km, 0);
+  if (!taken.has(s) && (r.A ? off(s) < off(r.s) - 0.05 : km > 1.5 * own)) { moves.set(r, s); taken.add(s); fixed++; }
+}
+console.log('dvojí výskyt', alt.size, 'z toho přesunuto', fixed);
 const final = new Map(rivers.filter((r) => !moves.has(r)).map((r) => [r.s, r]));
 for (const [r, s] of moves) final.set(s, { ...r, s });
 
 // ---------- nové názvy a občasné toky ----------
-let tested = 0, right = 0; const wrong = [], names = [], dry = [], got = new Map();
+let tested = 0, right = 0, fitN = 0, fitOk = 0; const wrong = [], names = [], dry = [], qids = [], got = new Map();
 for (const s of stems.keys()) {
   const r = final.get(s), { L, by } = stems.get(s);
+  if (!r && twin.has(s)) continue;
   if (r) {
     const v = winner(s);
-    if (v && comparable(r, v)) { tested++; if (isIt(r, v)) right++; else wrong.push([L, `${r.n} ≠ ${v.w.name}`]); }
+    if (v && comparable(r, v)) { tested++; const fit = r.A && Math.abs(Math.log(area[s] / r.A)) < 0.22; if (fit) fitN++; if (isIt(r, v)) { right++; if (fit) fitOk++; } else wrong.push([L, `${r.n} ≠ ${v.w.name}`]); }
     const own = [...by.values()].filter((x) => isIt(r, x)), km = own.reduce((a, x) => a + x.km, 0);
     if (km > 0.25 * L && own.reduce((a, x) => a + x.dry, 0) > 0.6 * km) dry.push(s);
     continue;
@@ -137,7 +154,7 @@ for (const s of stems.keys()) {
   got.set(s, v.core);
   const latin = script(v.w.name) === 'l', best = v.w.cs || (!latin && v.w.en) || v.w.name;
   const row = [s, best, country(X[s], Y[s]) ?? null]; if (best !== v.w.name) row.push(v.w.name);
-  names.push(row); if (v.dry > 0.6 * v.km) dry.push(s);
+  if (v.w.qid) qids.push([s, v.w.qid, best]); names.push(row); if (v.dry > 0.6 * v.km) dry.push(s);
 }
 
 const mv = [...moves].map(([r, s]) => [r.id, r.s, s]);
@@ -145,4 +162,7 @@ fs.writeFileSync(path.join(root, 'docs/data/osm-names.json.gz'), gzipSync(JSON.s
 fs.writeFileSync(path.join(root, 'raw/rivers-final.json'), JSON.stringify({ n, rivers: [...final.values(), ...names.map(([s, nm, cc, loc]) => ({ s, id: 'o' + s, n: nm, alt: loc ? [loc] : [], cc: cc ? [cc] : [], L: 0, A: 0 }))] }));
 console.log(`úseků OSM ${ways.length}, doplněno názvů ${names.length}, přesunuto řek ${mv.length} (podezřelých ${wrongAt.size}), občasných toků ${dry.length}`);
 console.log(`zkouška na známých řekách: shoda ${right} z ${tested} (${((100 * right) / tested).toFixed(1)} %); neshody:`, wrong.sort((a, c) => c[0] - a[0]).slice(0, 40).map((w) => w[1]).join('; '));
+console.log(`jen řeky, jejichž povodí sedí s Wikidaty: ${fitOk} z ${fitN} (${((100 * fitOk) / fitN).toFixed(1)} %)`);
 console.log('přesuny:', [...moves.keys()].sort((a, c) => c.L - a.L).slice(0, 30).map((r) => r.n).join(', '));
+
+if (process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(qids)); // ladění: čísla Wikidat u nových názvů

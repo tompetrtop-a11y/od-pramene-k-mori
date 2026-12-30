@@ -47,7 +47,7 @@ const at = (x, y) => { const i = px(x), j = py(y); return i >= 0 && j >= 0 && i 
 console.log(`zemí ${feats.length}, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 
 // ---------- úseky: délka v zemi a které země se úsek dotýká (hraniční řeka patří oběma) ----------
-const C = feats.length, km = new Float64Array(C + 1), touch = Array.from({ length: C + 1 }, () => new Set()), stem = new Map();
+const C = feats.length, km = new Float64Array(C + 1), touch = Array.from({ length: C + 1 }, () => new Set()), stem = new Map(), first = new Map(); // first: kde se tok od pramene poprvé dostane do země (vyšší číslo = výš proti proudu)
 const shp = readShp(rb), eo = readDbf(rb + '.dbf', ['ENDORHEIC']).ENDORHEIC, endo = new Uint8Array(n);
 for (let raw = 0; raw < n; raw++) {
   const i = order[raw], by = new Map(); let L = 0; endo[i] = eo[raw];
@@ -56,6 +56,7 @@ for (let raw = 0; raw < n; raw++) {
     if (!j) continue;
     const d = Math.hypot((g[j] - g[j - 2]) * Math.cos((g[j + 1] * Math.PI) / 180), g[j + 1] - g[j - 1]) || 1e-9, c = at((g[j] + g[j - 2]) / 2, (g[j + 1] + g[j - 1]) / 2);
     L += d; by.set(c, (by.get(c) ?? 0) + d);
+    let w = first.get(rs[i]); if (!w) first.set(rs[i], (w = new Map())); const at0 = i + 1 - j / g.length; if (!(w.get(c) >= at0)) w.set(c, at0);
   }
   let s = stem.get(rs[i]); if (!s) stem.set(rs[i], (s = new Map()));
   for (const [c, d] of by) { const k = (len[i] * d) / L; km[c] += k; s.set(c, (s.get(c) ?? 0) + k); }
@@ -64,7 +65,13 @@ const streams = new Uint32Array(C + 1), within = (s) => { const m = stem.get(s),
 for (const s of stem.keys()) for (const c of within(s)) streams[c]++;
 // země řeky: kde má aspoň 2 km nebo pětinu délky, případně kratší úsek potvrzený Wikidaty
 const combos = [], ci = new Map(), rc = [...rivers].sort((a, z) => a.s - z.s).map((r) => {
-  const l = within(r.s).map((c) => feats[c - 1].c), m = stem.get(r.s); for (const c of r.id[0] === 'Q' ? r.cc : []) if (!l.includes(c) && m.get(feats.findIndex((f) => f.c === c) + 1)) l.push(c);
+  const l = within(r.s).map((c) => feats[c - 1].c), m = stem.get(r.s); for (const c of r.id[0] === 'Q' ? r.cc : []) {
+    const id = feats.findIndex((f) => f.c === c) + 1; if (l.includes(c) || !id) continue;
+    if (m.get(id)) { l.push(c); continue; }
+    // krátký dotyk hranice (Dunaj a Moldavsko): země je ve Wikidatech a tok vede nejvýš asi 2 km od ní
+    for (let i = r.s; i < n && rs[i] === r.s; i++) if (touch[id].has(i) || [-0.02, 0.02].some((dx) => [-0.02, 0.02].some((dy) => at(X[i] + dx, Y[i] + dy) === id))) { first.get(r.s).set(id, i); if (!l.includes(c)) l.push(c); }
+  }
+  const w = first.get(r.s), pos = (c) => w.get(feats.findIndex((f) => f.c === c) + 1) ?? -1; if (l.length > 1) l.sort((a, z) => pos(z) - pos(a)); // od pramene k ústí
   const k = l.join(); if (!ci.has(k)) { ci.set(k, combos.length); combos.push(k); } return ci.get(k);
 });
 console.log(`úseky hotové, ${((Date.now() - t0) / 1000).toFixed(0)} s`);

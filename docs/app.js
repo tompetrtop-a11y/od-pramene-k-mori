@@ -333,7 +333,7 @@ function seaHtml(root) { // root = poslední úsek po proudu
 }
 const render = () => (cur.land ? renderLand() : cur.lake ? renderLake() : renderRiver());
 const ccLinks = (r) => r.cc.map((c) => (landBy.has(c) ? `<button class="link" data-c="${c}">${esc(ccName(c))}</button>` : esc(ccName(c)))).join(', ');
-const head = (r) => `<h2>${esc(r.n)}</h2><span class="sub">${esc([r.lake ? { 2: 'nádrž', 3: 'jezero s regulovaným odtokem' }[r.k] ?? (r.A > 20 ? 'jezero' : 'jezero nebo rybník') : '', r.alt.join(', ')].filter(Boolean).join(' · '))}${(r.lake || r.alt.length) && r.cc.length ? ' · ' : ''}${ccLinks(r)}</span>`;
+const head = (r) => `<h2>${esc(r.n)}</h2><span class="sub">${esc([r.lake ? { 2: 'nádrž', 3: 'jezero s regulovaným odtokem' }[r.k] ?? (r.A > 20 ? 'jezero' : 'jezero nebo rybník') : '', r.alt.join(', ')].filter(Boolean).join(' · '))}${r.lake && r.cc.length ? ' · ' + ccLinks(r) : ''}</span>`;
 const small = '<p class="note">Tento tok je menší než nejjemnější dílčí povodí v datech. Na mapě je světle celé dílčí povodí, ve kterém leží; číslo výše platí jen pro tok samotný.</p>';
 
 const pct = (x) => (x < 0.1 ? 'pod 0,1' : num(x, x < 10 ? 1 : 0)) + ' %';
@@ -372,6 +372,12 @@ function renderLake() {
     <ul class="tree">${named.map(([k, v]) => `<li><div class="row"><span></span><button class="nm" data-s="${k}">${esc(byStart.get(k).n)}</button><span class="val">${smart(v)} m³/s</span></div></li>`).join('')}</ul>`}`;
 }
 
+function landsHtml(r) {
+  if (!r.cc.length) return '';
+  const chip = (c) => (landBy.has(c) ? `<button data-c="${c}">${esc(ccName(c))}</button>` : `<span>${esc(ccName(c))}</span>`);
+  return `<h3>Země</h3>${r.cc.length > 1 ? `<p class="note" style="margin:0 0 8px">Protéká ${num(r.cc.length)} zeměmi, od pramene k ústí. Patří sem i země, kde tvoří jen hranici.</p>` : ''}<div class="try lands">${r.cc.map(chip).join('')}</div>`;
+}
+
 function lakesHtml(r) {
   const all = (lakesOn.get(r.s) ?? []), on = all.filter((l) => !l.unnamed), un = all.length - on.length, sink = sinkLake.get(r.s);
   if (!all.length) return '';
@@ -392,6 +398,7 @@ function renderRiver() {
     ${r.dry ? '<p class="note">Občasný tok: podle OpenStreetMap je koryto část roku suché. Průtok výše je dlouhodobý průměr z modelu.</p>' : ''}${r.osm ? '<p class="note">Název je z OpenStreetMap.</p>' : ''}${r.cov < 0.6 ? small : ''}
     <h3>Cesta k moři</h3>
     <ol class="course"><li><b>${esc(r.n)}</b></li>${c.html}${seaHtml(c.last < 0 ? r.s : c.last)}</ol>
+    ${landsHtml(r)}
     ${lakesHtml(r)}
     <div class="head"><h3>Přítoky</h3>${r.kids.length > 1 ? `<select id="ks" aria-label="Řazení přítoků"><option value="q">podle průtoku</option><option value="len">podle délky</option><option value="area">podle povodí</option><option value="pos">od ústí k prameni</option></select>` : ''}</div>
     <p class="note" style="margin:0 0 8px">${streams > 1 ? `Vodu sem svádí ${plural(streams - 1, 'tok', 'toky', 'toků')}, z toho ${named} s názvem. Celá síť měří ${num(total)} km.` : 'V datech nemá žádný přítok.'}</p>
